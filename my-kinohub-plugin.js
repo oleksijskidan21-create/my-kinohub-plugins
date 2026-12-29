@@ -2,15 +2,25 @@
   'use strict';
 
   var PLUGIN_ID = 'my_kinohub_companion';
-  var PLUGIN_VERSION = '1.0.0';
+  var PLUGIN_VERSION = '1.1.0';
 
-  // Свій Telegram-бот (заміни username на свій, без @)
-  var TELEGRAM_BOT_USERNAME = 'YOUR_BOT_USERNAME';
+  // --- НАЛАШТУВАННЯ (заповни після створення бота та деплою на Render/Railway) ---
+  var TELEGRAM_BOT_USERNAME = 'YOUR_BOT_USERNAME'; // без @
+  var SYNC_API_URL = ''; // наприклад: 'https://my-kinohub-api.onrender.com' (без слеша в кінці)
 
-  // Поточний API-сервер (можна залишити порожнім до підключення Render/Railway)
-  var SYNC_API_URL = '';
+  var pollTimer = null;
 
-  // Генерація простого 6-значного коду для прив'язки TV через Telegram
+  function stopPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function apiBase() {
+    return (SYNC_API_URL || '').replace(/\/+$/, '');
+  }
+
   function generatePairCode() {
     var code = '';
     for (var i = 0; i < 6; i++) {
@@ -19,20 +29,26 @@
     return code;
   }
 
-  // Збереження/читання локального коду прив'язки
-  function getOrCreateDeviceCode() {
+  function getSavedAuth() {
     try {
-      var saved = Lampa.Storage.get('my_kinohub_pair_code', '');
-      if (saved && String(saved).length === 6) return String(saved);
-      var fresh = generatePairCode();
-      Lampa.Storage.set('my_kinohub_pair_code', fresh);
-      return fresh;
+      return Lampa.Storage.get('my_kinohub_auth', null);
     } catch (e) {
-      return generatePairCode();
+      return null;
     }
   }
 
-  // Формування посилання на QR-код (безкоштовний сервіс, працює без ключів)
+  function saveAuth(data) {
+    try {
+      Lampa.Storage.set('my_kinohub_auth', data);
+    } catch (e) {}
+  }
+
+  function clearAuth() {
+    try {
+      Lampa.Storage.set('my_kinohub_auth', null);
+    } catch (e) {}
+  }
+
   function buildQrUrl(text) {
     return (
       'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=' +
@@ -40,13 +56,125 @@
     );
   }
 
-  // Відкриття модального вікна «Вхід через Telegram» (зручно для Google TV)
+  // Реєструємо код на нашому бекенді (якщо SYNC_API_URL уже задано)
+  function registerCodeOnServer(code, callback) {
+    var base = apiBase();
+    if (!base) {
+      callback(false);
+      return;
+    }
+
+    fetch(base + '/api/pair/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: code })
+    })
+      .then(function (r) {
+        return r.ok ? r.json() : null;
+      })
+      .then(function (res) {
+        callback(Boolean(res && res.code));
+      })
+      .catch(function () {
+        callback(false);
+      });
+  }
+
+  // Перевіряємо, чи користувач уже підтвердив код у Telegram
+  function startPairPolling(code, statusEl) {
+    stopPolling();
+    var base = apiBase();
+    if (!base) return;
+
+    pollTimer = setInterval(function () {
+      fetch(base + '/api/pair/status/' + code)
+        .then(function (r) {
+          return r.ok ? r.json() : null;
+        })
+        .then(function (res) {
+          if (!res) return;
+          if (res.status === 'linked' && res.token) {
+            stopPolling();
+            saveAuth({ token: res.token, user: res.user || {} });
+            if (statusEl && statusEl.text) {
+              statusEl.text('Успішно підключено!');
+            }
+            Lampa.Noty.show(
+              'Вітаємо, ' + ((res.user && res.user.first_name) || 'користувач') + '! Telegram підключено.'
+            );
+            setTimeout(function () {
+              Lampa.Modal.close();
+              Lampa.Controller.toggle('menu');
+            }, 900);
+          } else if (res.status === 'expired') {
+            stopPolling();
+            if (statusEl && statusEl.text) {
+              statusEl.text('Код протерміновано. Натисни «Оновити код».');
+            }
+          }
+        })
+        .catch(function () {});
+    }, 3000);
+  }
+
   function openTelegramLoginModal() {
-    var code = getOrCreateDeviceCode();
+    stopPolling();
+
+    var auth = getSavedAuth();
+    if (auth && auth.token) {
+      var u = auth.user || {};
+      var label = u.first_name || 'Користувач';
+      if (u.username) label += ' (@' + u.username + ')';
+
+      Lampa.Modal.open({
+        title: 'Мій Кінохаб — Акаунт Telegram',
+        html: $(
+          '<div class="about" style="text-align:center; padding:1.4em;">' +
+            '<div style="font-size:1.3em; font-weight:700; margin-bottom:0.5em;">Telegram підключено</div>' +
+            '<div style="opacity:0.9; margin-bottom:0.8em;">' + label + '</div>' +
+            '<div style="font-size:0.9em; opacity:0.7;">Закладки та список «Дивитися пізніше» синхронізуються через твого бота.</div>' +
+          '</div>'
+        ),
+        size: 'medium',
+        buttons: [
+          {
+            name: 'Вийти з акаунта',
+            onSelect: function () {
+              clearAuth();
+              Lampa.Noty.show('Вихід виконано');
+              Lampa.Modal.close();
+              openTelegramLoginModal();
+            }
+          },
+          {
+            name: 'Закрити',
+            onSelect: function () {
+              Lampa.Modal.close();
+              Lampa.Controller.toggle('menu');
+            }
+          }
+        ],
+        onBack: function () {
+          Lampa.Modal.close();
+          Lampa.Controller.toggle('menu');
+        }
+      });
+      return;
+    }
+
+    var code = generatePairCode();
     var botReady = TELEGRAM_BOT_USERNAME && TELEGRAM_BOT_USERNAME !== 'YOUR_BOT_USERNAME';
     var deepLink = botReady
       ? 'https://t.me/' + TELEGRAM_BOT_USERNAME + '?start=tv_' + code
       : 'https://t.me/';
+
+    var statusText = apiBase()
+      ? 'Очікуємо підтвердження у Telegram…'
+      : 'Режим: демо-код (додай SYNC_API_URL для авто-входу)';
+
+    var statusEl = $(
+      '<div style="font-size:0.9em; color:#ffd166; margin-top:0.5em;">' + statusText + '</div>'
+    );
 
     var html = $(
       '<div class="about" style="text-align:center; padding:1.2em;">' +
@@ -54,24 +182,20 @@
           'Підключення Telegram' +
         '</div>' +
         '<div style="opacity:0.85; margin-bottom:1em; line-height:1.4;">' +
-          'Відскануй QR-код камерою телефону або введи код у боті, щоб синхронізувати закладки та історію між смартфоном і Google TV.' +
+          'Відскануй QR-код камерою телефону або надішли 6-значний код боту, щоб прив’язати цей пристрій.' +
         '</div>' +
         '<div style="display:inline-block; background:#fff; padding:8px; border-radius:12px; margin-bottom:1em;">' +
           '<img src="' + buildQrUrl(deepLink) + '" alt="Telegram QR" style="width:180px; height:180px; display:block;" />' +
         '</div>' +
-        '<div style="font-size:1.8em; letter-spacing:0.25em; font-weight:700; margin-bottom:0.6em;">' +
+        '<div style="font-size:1.8em; letter-spacing:0.25em; font-weight:700; margin-bottom:0.4em;">' +
           code +
         '</div>' +
         '<div style="font-size:0.9em; opacity:0.75;">' +
-          (botReady
-            ? 'Бот: @' + TELEGRAM_BOT_USERNAME
-            : 'Вкажи свій TELEGRAM_BOT_USERNAME у файлі my-kinohub-plugin.js') +
+          (botReady ? 'Бот: @' + TELEGRAM_BOT_USERNAME : 'Вкажи TELEGRAM_BOT_USERNAME у плагіні') +
         '</div>' +
-        (SYNC_API_URL
-          ? '<div style="font-size:0.85em; opacity:0.6; margin-top:0.3em;">Сервер: ' + SYNC_API_URL + '</div>'
-          : '<div style="font-size:0.85em; color:#ffd166; margin-top:0.3em;">Режим: демо-код (бекенд ще не підключено)</div>') +
       '</div>'
     );
+    html.append(statusEl);
 
     Lampa.Modal.open({
       title: 'Мій Кінохаб — Вхід через Telegram',
@@ -81,7 +205,7 @@
         {
           name: 'Оновити код',
           onSelect: function () {
-            Lampa.Storage.set('my_kinohub_pair_code', generatePairCode());
+            stopPolling();
             Lampa.Modal.close();
             openTelegramLoginModal();
           }
@@ -89,19 +213,77 @@
         {
           name: 'Закрити',
           onSelect: function () {
+            stopPolling();
             Lampa.Modal.close();
             Lampa.Controller.toggle('menu');
           }
         }
       ],
       onBack: function () {
+        stopPolling();
         Lampa.Modal.close();
         Lampa.Controller.toggle('menu');
       }
     });
+
+    if (apiBase()) {
+      registerCodeOnServer(code, function (ok) {
+        if (ok) {
+          startPairPolling(code, statusEl);
+        } else {
+          statusEl.text('Не вдалося з’єднатися із сервером синхронізації.');
+        }
+      });
+    }
   }
 
-  // Швидкий підбір фільмів за настроєм (відкриває вбудований каталог / пошук Lampa)
+  // Перегляд синхронізованого списку «Дивитися пізніше» з Telegram-бота
+  function openWatchlist() {
+    var auth = getSavedAuth();
+    var base = apiBase();
+
+    if (!base || !auth || !auth.token) {
+      Lampa.Noty.show('Спочатку підключи Telegram у меню «Мій Кінохаб»');
+      openTelegramLoginModal();
+      return;
+    }
+
+    fetch(base + '/api/watchlist', {
+      headers: { Authorization: 'Bearer ' + auth.token }
+    })
+      .then(function (r) {
+        return r.ok ? r.json() : null;
+      })
+      .then(function (res) {
+        if (!res || !res.items || !res.items.length) {
+          Lampa.Noty.show('Список поки порожній. Додай фільм у боті: /add Назва');
+          return;
+        }
+
+        var items = res.items.map(function (entry) {
+          return {
+            title: entry.title,
+            subtitle: 'Натисни, щоб знайти',
+            query: entry.title
+          };
+        });
+
+        Lampa.Select.show({
+          title: 'Дивитися пізніше (Telegram)',
+          items: items,
+          onSelect: function (item) {
+            Lampa.Search.open({ input: item.query });
+          },
+          onBack: function () {
+            Lampa.Controller.toggle('menu');
+          }
+        });
+      })
+      .catch(function () {
+        Lampa.Noty.show('Помилка зв’язку із сервером');
+      });
+  }
+
   function openMoodPicker() {
     var moods = [
       { title: 'Фільми на вечір (комедія)', query: 'комедія' },
@@ -125,9 +307,7 @@
             type: 'tv'
           });
         } else {
-          Lampa.Search.open({
-            input: item.query
-          });
+          Lampa.Search.open({ input: item.query });
         }
       },
       onBack: function () {
@@ -136,13 +316,23 @@
     });
   }
 
-  // Головне меню нашого плагіна (працює з пультом Google TV і дотиком на телефоні)
   function openHubMenu() {
+    var auth = getSavedAuth();
+    var tgSubtitle =
+      auth && auth.user && auth.user.first_name
+        ? 'Підключено: ' + auth.user.first_name
+        : 'Синхронізація між телефоном і телевізором';
+
     var items = [
       {
         title: 'Вхід через Telegram (QR для TV)',
-        subtitle: 'Синхронізація між телефоном і телевізором',
+        subtitle: tgSubtitle,
         action: 'telegram'
+      },
+      {
+        title: 'Дивитися пізніше (Telegram)',
+        subtitle: 'Синхронізований список із твого бота',
+        action: 'watchlist'
       },
       {
         title: 'Що подивитися сьогодні?',
@@ -162,6 +352,8 @@
       onSelect: function (item) {
         if (item.action === 'telegram') {
           openTelegramLoginModal();
+        } else if (item.action === 'watchlist') {
+          openWatchlist();
         } else if (item.action === 'mood') {
           openMoodPicker();
         } else if (item.action === 'about') {
@@ -174,7 +366,6 @@
     });
   }
 
-  // Додаємо кнопку у головне бокове меню Lampa
   function addMenuButton() {
     if ($('.menu__item[data-action="' + PLUGIN_ID + '"]').length) return;
 
@@ -201,18 +392,14 @@
     }
   }
 
-  // Безпечний запуск після ініціалізації Lampa
   function startPlugin() {
     if (window[PLUGIN_ID + '_loaded']) return;
     window[PLUGIN_ID + '_loaded'] = true;
 
     Lampa.Listener.follow('app', function (e) {
-      if (e.type === 'ready') {
-        addMenuButton();
-      }
+      if (e.type === 'ready') addMenuButton();
     });
 
-    // На випадок, якщо app:ready уже спрацював
     setTimeout(addMenuButton, 800);
   }
 

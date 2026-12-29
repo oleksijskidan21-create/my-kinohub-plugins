@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'my_kinohub_companion';
-  var PLUGIN_VERSION = '1.1.1';
+  var PLUGIN_VERSION = 'v1.2.1';
 
   // --- НАЛАШТУВАННЯ (підключено до твого бота та Railway) ---
   var TELEGRAM_BOT_USERNAME = 'AI_Move_Hub_bot'; // без @

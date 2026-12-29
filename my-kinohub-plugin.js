@@ -2,11 +2,11 @@
   'use strict';
 
   var PLUGIN_ID = 'my_kinohub_companion';
-  var PLUGIN_VERSION = '1.1.0';
+  var PLUGIN_VERSION = '1.1.1';
 
-  // --- НАЛАШТУВАННЯ (заповни після створення бота та деплою на Render/Railway) ---
-  var TELEGRAM_BOT_USERNAME = 'YOUR_BOT_USERNAME'; // без @
-  var SYNC_API_URL = ''; // наприклад: 'https://my-kinohub-api.onrender.com' (без слеша в кінці)
+  // --- НАЛАШТУВАННЯ (підключено до твого бота та Railway) ---
+  var TELEGRAM_BOT_USERNAME = 'AI_Move_Hub_bot'; // без @
+  var SYNC_API_URL = 'https://my-kinohub-backend-production.up.railway.app'; // без слеша в кінці
 
   var pollTimer = null;
 
@@ -56,7 +56,7 @@
     );
   }
 
-  // Реєструємо код на нашому бекенді (якщо SYNC_API_URL уже задано)
+  // Реєструємо код на нашому бекенді (Railway)
   function registerCodeOnServer(code, callback) {
     var base = apiBase();
     if (!base) {
@@ -132,7 +132,7 @@
           '<div class="about" style="text-align:center; padding:1.4em;">' +
             '<div style="font-size:1.3em; font-weight:700; margin-bottom:0.5em;">Telegram підключено</div>' +
             '<div style="opacity:0.9; margin-bottom:0.8em;">' + label + '</div>' +
-            '<div style="font-size:0.9em; opacity:0.7;">Закладки та список «Дивитися пізніше» синхронізуються через твого бота.</div>' +
+            '<div style="font-size:0.9em; opacity:0.7;">Закладки та список «Дивитися пізніше» синхронізуються через @' + TELEGRAM_BOT_USERNAME + '.</div>' +
           '</div>'
         ),
         size: 'medium',
@@ -163,17 +163,10 @@
     }
 
     var code = generatePairCode();
-    var botReady = TELEGRAM_BOT_USERNAME && TELEGRAM_BOT_USERNAME !== 'YOUR_BOT_USERNAME';
-    var deepLink = botReady
-      ? 'https://t.me/' + TELEGRAM_BOT_USERNAME + '?start=tv_' + code
-      : 'https://t.me/';
-
-    var statusText = apiBase()
-      ? 'Очікуємо підтвердження у Telegram…'
-      : 'Режим: демо-код (додай SYNC_API_URL для авто-входу)';
+    var deepLink = 'https://t.me/' + TELEGRAM_BOT_USERNAME + '?start=tv_' + code;
 
     var statusEl = $(
-      '<div style="font-size:0.9em; color:#ffd166; margin-top:0.5em;">' + statusText + '</div>'
+      '<div style="font-size:0.9em; color:#ffd166; margin-top:0.5em;">Очікуємо підтвердження у Telegram…</div>'
     );
 
     var html = $(
@@ -191,7 +184,7 @@
           code +
         '</div>' +
         '<div style="font-size:0.9em; opacity:0.75;">' +
-          (botReady ? 'Бот: @' + TELEGRAM_BOT_USERNAME : 'Вкажи TELEGRAM_BOT_USERNAME у плагіні') +
+          'Бот: @' + TELEGRAM_BOT_USERNAME +
         '</div>' +
       '</div>'
     );
@@ -226,15 +219,13 @@
       }
     });
 
-    if (apiBase()) {
-      registerCodeOnServer(code, function (ok) {
-        if (ok) {
-          startPairPolling(code, statusEl);
-        } else {
-          statusEl.text('Не вдалося з’єднатися із сервером синхронізації.');
-        }
-      });
-    }
+    registerCodeOnServer(code, function (ok) {
+      if (ok) {
+        startPairPolling(code, statusEl);
+      } else {
+        statusEl.text('Не вдалося з’єднатися із сервером синхронізації.');
+      }
+    });
   }
 
   // Перегляд синхронізованого списку «Дивитися пізніше» з Telegram-бота
@@ -331,7 +322,7 @@
       },
       {
         title: 'Дивитися пізніше (Telegram)',
-        subtitle: 'Синхронізований список із твого бота',
+        subtitle: 'Синхронізований список із @' + TELEGRAM_BOT_USERNAME,
         action: 'watchlist'
       },
       {
@@ -357,7 +348,7 @@
         } else if (item.action === 'mood') {
           openMoodPicker();
         } else if (item.action === 'about') {
-          Lampa.Noty.show('Мій Кінохаб v' + PLUGIN_VERSION + ' — працює!');
+          Lampa.Noty.show('Мій Кінохаб v' + PLUGIN_VERSION + ' — підключено до @' + TELEGRAM_BOT_USERNAME);
         }
       },
       onBack: function () {

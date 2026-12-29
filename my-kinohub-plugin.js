@@ -2,7 +2,9 @@
   'use strict';
 
   var PLUGIN_ID = 'my_kinohub_companion';
-  var PLUGIN_VERSION = 'v1.2.1';
+  var PLUGIN_VERSION = '1.2.1';
+  var APP_BRAND = 'КіноБатя';
+  var APP_SLOGAN = 'Не вимикай!!! Я дивлюся';
 
   // --- НАЛАШТУВАННЯ (підключено до твого бота та Railway) ---
   var TELEGRAM_BOT_USERNAME = 'AI_Move_Hub_bot'; // без @
@@ -100,7 +102,7 @@
               statusEl.text('Успішно підключено!');
             }
             Lampa.Noty.show(
-              'Вітаємо, ' + ((res.user && res.user.first_name) || 'користувач') + '! Telegram підключено.'
+              'Вітаємо, ' + ((res.user && res.user.first_name) || 'Батя') + '! Telegram підключено.'
             );
             setTimeout(function () {
               Lampa.Modal.close();
@@ -127,11 +129,12 @@
       if (u.username) label += ' (@' + u.username + ')';
 
       Lampa.Modal.open({
-        title: 'Мій Кінохаб — Акаунт Telegram',
+        title: APP_BRAND + ' — Акаунт Telegram',
         html: $(
           '<div class="about" style="text-align:center; padding:1.4em;">' +
-            '<div style="font-size:1.3em; font-weight:700; margin-bottom:0.5em;">Telegram підключено</div>' +
-            '<div style="opacity:0.9; margin-bottom:0.8em;">' + label + '</div>' +
+            '<div style="font-size:1.3em; font-weight:700; margin-bottom:0.4em;">Telegram підключено</div>' +
+            '<div style="opacity:0.9; margin-bottom:0.6em;">' + label + '</div>' +
+            '<div style="font-size:0.9em; color:#ffd166; margin-bottom:0.8em;">' + APP_SLOGAN + '</div>' +
             '<div style="font-size:0.9em; opacity:0.7;">Закладки та список «Дивитися пізніше» синхронізуються через @' + TELEGRAM_BOT_USERNAME + '.</div>' +
           '</div>'
         ),
@@ -171,8 +174,11 @@
 
     var html = $(
       '<div class="about" style="text-align:center; padding:1.2em;">' +
-        '<div style="font-size:1.35em; font-weight:700; margin-bottom:0.4em;">' +
+        '<div style="font-size:1.35em; font-weight:700; margin-bottom:0.3em;">' +
           'Підключення Telegram' +
+        '</div>' +
+        '<div style="font-size:0.9em; color:#ffd166; margin-bottom:0.7em;">' +
+          APP_SLOGAN +
         '</div>' +
         '<div style="opacity:0.85; margin-bottom:1em; line-height:1.4;">' +
           'Відскануй QR-код камерою телефону або надішли 6-значний код боту, щоб прив’язати цей пристрій.' +
@@ -191,7 +197,7 @@
     html.append(statusEl);
 
     Lampa.Modal.open({
-      title: 'Мій Кінохаб — Вхід через Telegram',
+      title: APP_BRAND + ' — Вхід через Telegram',
       html: html,
       size: 'medium',
       buttons: [
@@ -234,7 +240,7 @@
     var base = apiBase();
 
     if (!base || !auth || !auth.token) {
-      Lampa.Noty.show('Спочатку підключи Telegram у меню «Мій Кінохаб»');
+      Lampa.Noty.show('Спочатку підключи Telegram у меню «' + APP_BRAND + '»');
       openTelegramLoginModal();
       return;
     }
@@ -331,14 +337,14 @@
         action: 'mood'
       },
       {
-        title: 'Про плагін',
-        subtitle: 'Версія ' + PLUGIN_VERSION,
+        title: 'Про ' + APP_BRAND,
+        subtitle: APP_SLOGAN + ' • v' + PLUGIN_VERSION,
         action: 'about'
       }
     ];
 
     Lampa.Select.show({
-      title: 'Мій Кінохаб',
+      title: APP_BRAND,
       items: items,
       onSelect: function (item) {
         if (item.action === 'telegram') {
@@ -348,7 +354,7 @@
         } else if (item.action === 'mood') {
           openMoodPicker();
         } else if (item.action === 'about') {
-          Lampa.Noty.show('Мій Кінохаб v' + PLUGIN_VERSION + ' — підключено до @' + TELEGRAM_BOT_USERNAME);
+          Lampa.Noty.show(APP_BRAND + ' v' + PLUGIN_VERSION + ' — ' + APP_SLOGAN);
         }
       },
       onBack: function () {
@@ -370,7 +376,7 @@
     var item = $(
       '<li class="menu__item selector" data-action="' + PLUGIN_ID + '">' +
         '<div class="menu__ico">' + icon + '</div>' +
-        '<div class="menu__text">Мій Кінохаб</div>' +
+        '<div class="menu__text">' + APP_BRAND + '</div>' +
       '</li>'
     );
 
